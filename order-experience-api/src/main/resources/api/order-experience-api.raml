@@ -1,0 +1,102 @@
+#%RAML 1.0
+title: Order Experience API
+version: v1
+baseUri: http://localhost:8081/api/v1
+ 
+types:
+  OrderRequest:
+    type: object
+    properties:
+      order_id:
+        type: string
+        required: true
+        example: "ORD-001"
+      customer_name:
+        type: string
+        required: true
+        example: "John Doe"
+      customer_email:
+        type: string
+        required: true
+        example: "john@example.com"
+      product_id:
+        type: string
+        required: true
+        example: "P001"
+      quantity:
+        type: integer
+        required: true
+        example: 2
+      amount:
+        type: number
+        required: true
+        example: 1500.00
+      address:
+        type: string
+        required: true
+        example: "123 Main Street, Chennai"
+ 
+  OrderResponse:
+    type: object
+    properties:
+      status:
+        type: string
+        example: "SUCCESS"
+      message:
+        type: string
+        example: "Request received for processing"
+      order_id:
+        type: string
+        example: "ORD-001"
+      correlation_id:
+        type: string
+        example: "CORR-UUID-1234"
+ 
+/orders:
+  post:
+    description: Place a new order - triggers the saga
+    body:
+      application/json:
+        type: OrderRequest
+        example: |
+          {
+            "order_id": "ORD-001",
+            "customer_name": "John Doe",
+            "customer_email": "john@example.com",
+            "product_id": "P001",
+            "quantity": 2,
+            "amount": 1500.00,
+            "address": "123 Main Street, Chennai"
+          }
+    responses:
+      201:
+        description: Order accepted for processing
+        body:
+          application/json:
+            type: OrderResponse
+            example: |
+              {
+                "status": "SUCCESS",
+                "message": "Request received for processing",
+                "order_id": "ORD-001",
+                "correlation_id": "CORR-UUID-1234"
+              }
+      400:
+        description: Bad request - missing or invalid fields
+        body:
+          application/json:
+            example: |
+              {
+                "status": "ERROR",
+                "message": "Invalid request payload"
+              }
+      500:
+        description: Internal server error
+        body:
+          application/json:
+            example: |
+              {
+                "status": "ERROR",
+                "message": "Internal server error"
+              }
+ 

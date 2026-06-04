@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:jms="http://www.mulesoft.org/schema/mule/jms"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http
+        http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/jms
+        http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd">
+ 
+    <!-- ===================================== -->
+    <!-- JMS CONFIG                            -->
+    <!-- ===================================== -->
+    <jms:config name="JMS_Config" doc:name="JMS Config">
+        <jms:active-mq-connection
+            username="admin" password="admin">
+            <jms:factory-configuration
+                brokerUrl="tcp://localhost:61616"/>
+        </jms:active-mq-connection>
+    </jms:config>
+ 
+    <!-- ===================================== -->
+    <!-- HTTP CONFIG                           -->
+    <!-- ===================================== -->
+    <http:request-config name="System_API_Config">
+        <http:request-connection host="localhost" port="8083"/>
+    </http:request-config>
+ 
+    <!-- ============================================ -->
+    <!-- FLOW 1: Inventory Queue Listener             -->
+    <!-- ============================================ -->
+    <flow name="inventory-queue-listener-flow">
+ 
+        <jms:listener config-ref="JMS_Config"
+            destination="order.inventory.queue"
+            doc:name="Listen Inventory Queue"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Inventory message for order: ' ++ payload.order_id]"/>
+ 
+        <ee:transform doc:name="Save Order Payload">
+            <ee:variables>
+                <ee:set-variable variableName="orderPayload"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+ 
+        <!-- Build Inventory Request -->
+        <ee:transform doc:name="Build Inventory Request">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id:       vars.orderPayload.order_id,
+    product_id:     vars.orderPayload.product_id,
+    quantity:       vars.orderPayload.quantity,
+    correlation_id: vars.orderPayload.correlation_id,
+    db_name:        "inventory_db"
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+ 
+        <!-- Call System API Inventory -->
+        <http:request config-ref="System_API_Config"
+            method="POST" path="/api/system/inventory"
+            doc:name="Call System API Inventory"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Inventory response: ' ++ write(payload, 'application/json')]"/>
+ 
+        <!-- Build Payment Queue Message -->
+        <ee:transform doc:name="Build Payment Queue Message">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id:       vars.orderPayload.order_id,
+    customer_name:  vars.orderPayload.customer_name,
+    customer_email: vars.orderPayload.customer_email,
+    amount:         vars.orderPayload.amount,
+    address:        vars.orderPayload.address,
+    correlation_id: vars.orderPayload.correlation_id
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+ 
+        <!-- Publish to Payment Queue -->
+        <jms:publish config-ref="JMS_Config"
+            destination="order.payment.queue"
+            doc:name="Publish to Payment Queue">
+            <jms:message>
+                <jms:body>#[payload]</jms:body>
+            </jms:message>
+        </jms:publish>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Pushed to payment queue: ' ++ vars.orderPayload.order_id]"/>
+ 
+        <error-handler>
+            <on-error-propagate type="ANY">
+                <logger level="ERROR"
+                    message="#['[PRC] ERROR in Inventory step: ' ++ error.description]"/>
+                <!-- Inventory failed - no rollback needed yet (nothing was done before) -->
+            </on-error-propagate>
+        </error-handler>
+ 
+    </flow>
+ 
+    <!-- ============================================ -->
+    <!-- FLOW 2: Payment Queue Listener               -->
+    <!-- ============================================ -->
+    <flow name="payment-queue-listener-flow">
+ 
+        <jms:listener config-ref="JMS_Config"
+            destination="order.payment.queue"
+            doc:name="Listen Payment Queue"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Payment message for order: ' ++ payload.order_id]"/>
+ 
+        <ee:transform doc:name="Save Payment Payload">
+            <ee:variables>
+                <ee:set-variable variableName="orderPayload"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+ 
+        <!-- Build Payment Request -->
+        <ee:transform doc:name="Build Payment Request">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id:       vars.orderPayload.order_id,
+    amount:         vars.orderPayload.amount,
+    correlation_id: vars.orderPayload.correlation_id,
+    db_name:        "payment_db"
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+ 
+        <!-- Call System API Payment -->
+        <http:request config-ref="System_API_Config"
+            method="POST" path="/api/system/payment"
+            doc:name="Call System API Payment"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Payment response: ' ++ write(payload, 'application/json')]"/>
+ 
+        <!-- Build Shipping Queue Message -->
+        <ee:transform doc:name="Build Shipping Queue Message">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id:       vars.orderPayload.order_id,
+    customer_name:  vars.orderPayload.customer_name,
+    customer_email: vars.orderPayload.customer_email,
+    address:        vars.orderPayload.address,
+    correlation_id: vars.orderPayload.correlation_id
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+ 
+        <!-- Publish to Shipping Queue -->
+        <jms:publish config-ref="JMS_Config"
+            destination="order.shipping.queue"
+            doc:name="Publish to Shipping Queue">
+            <jms:message>
+                <jms:body>#[payload]</jms:body>
+            </jms:message>
+        </jms:publish>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Pushed to shipping queue: ' ++ vars.orderPayload.order_id]"/>
+ 
+        <error-handler>
+            <on-error-propagate type="ANY">
+                <logger level="ERROR"
+                    message="#['[PRC] ERROR in Payment - Starting ROLLBACK for: ' ++ vars.orderPayload.order_id]"/>
+ 
+                <!-- ================================= -->
+                <!-- ROLLBACK STEP 1: Rollback         -->
+                <!-- Inventory (LIFO - Last In First   -->
+                <!-- Out, Inventory was first so last  -->
+                <!-- to rollback)                      -->
+                <!-- ================================= -->
+                <ee:transform doc:name="Build Inventory Rollback Request">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id: vars.orderPayload.order_id,
+    db_name:  "inventory_db"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+ 
+                <http:request config-ref="System_API_Config"
+                    method="POST"
+                    path="/api/system/rollback/inventory"
+                    doc:name="Rollback Inventory">
+                    <http:response-validator>
+                        <http:success-status-code-validator values="200,500"/>
+                    </http:response-validator>
+                </http:request>
+ 
+                <logger level="INFO"
+                    message="#['[PRC] ROLLBACK: Inventory restocked for: ' ++ vars.orderPayload.order_id]"/>
+ 
+            </on-error-propagate>
+        </error-handler>
+ 
+    </flow>
+ 
+    <!-- ============================================ -->
+    <!-- FLOW 3: Shipping Queue Listener              -->
+    <!-- ============================================ -->
+    <flow name="shipping-queue-listener-flow">
+ 
+        <jms:listener config-ref="JMS_Config"
+            destination="order.shipping.queue"
+            doc:name="Listen Shipping Queue"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Shipping message for order: ' ++ payload.order_id]"/>
+ 
+        <ee:transform doc:name="Save Shipping Payload">
+            <ee:variables>
+                <ee:set-variable variableName="orderPayload"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+ 
+        <!-- Build Shipping Request with OTP -->
+        <ee:transform doc:name="Build Shipping Request">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id:       vars.orderPayload.order_id,
+    customer_name:  vars.orderPayload.customer_name,
+    address:        vars.orderPayload.address,
+    otp:            (random() * 900000 + 100000) as Number as String,
+    correlation_id: vars.orderPayload.correlation_id,
+    db_name:        "shipping_db"
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+ 
+        <!-- Call System API Shipping -->
+        <http:request config-ref="System_API_Config"
+            method="POST" path="/api/system/shipping"
+            doc:name="Call System API Shipping"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] Shipping response: ' ++ write(payload, 'application/json')]"/>
+ 
+        <logger level="INFO"
+            message="#['[PRC] ✅ SAGA COMPLETED for order: ' ++ vars.orderPayload.order_id]"/>
+ 
+        <error-handler>
+            <on-error-propagate type="ANY">
+                <logger level="ERROR"
+                    message="#['[PRC] ERROR in Shipping - Starting ROLLBACK for: ' ++ vars.orderPayload.order_id]"/>
+ 
+                <!-- ================================= -->
+                <!-- ROLLBACK STEP 1: Refund Payment   -->
+                <!-- (LIFO - Payment done last before  -->
+                <!--  shipping, so rollback first)     -->
+                <!-- ================================= -->
+                <ee:transform doc:name="Build Payment Rollback">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id: vars.orderPayload.order_id,
+    db_name:  "payment_db"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+ 
+                <http:request config-ref="System_API_Config"
+                    method="POST"
+                    path="/api/system/rollback/payment"
+                    doc:name="Rollback Payment">
+                    <http:response-validator>
+                        <http:success-status-code-validator values="200,500"/>
+                    </http:response-validator>
+                </http:request>
+ 
+                <logger level="INFO"
+                    message="#['[PRC] ROLLBACK: Payment refunded for: ' ++ vars.orderPayload.order_id]"/>
+ 
+                <!-- ================================= -->
+                <!-- ROLLBACK STEP 2: Restock Inventory-->
+                <!-- ================================= -->
+                <ee:transform doc:name="Build Inventory Rollback">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    order_id: vars.orderPayload.order_id,
+    db_name:  "inventory_db"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+ 
+                <http:request config-ref="System_API_Config"
+                    method="POST"
+                    path="/api/system/rollback/inventory"
+                    doc:name="Rollback Inventory">
+                    <http:response-validator>
+                        <http:success-status-code-validator values="200,500"/>
+                    </http:response-validator>
+                </http:request>
+ 
+                <logger level="INFO"
+                    message="#['[PRC] ROLLBACK COMPLETE: Order CANCELLED: ' ++ vars.orderPayload.order_id]"/>
+ 
+            </on-error-propagate>
+        </error-handler>
+ 
+    </flow>
+ 
+</mule>
+ 

@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit
+        http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools
+        http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/db
+        http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+ 
+    <munit:config name="order-system-api-test"/>
+ 
+    <!-- ================================================ -->
+    <!-- TEST 1: Inventory Insert Flow                    -->
+    <!-- ================================================ -->
+    <munit:test name="test-inventory-insert-success"
+        description="Test inventory insert returns SUCCESS">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="db:insert"
+                doc:name="Mock Inventory Reserved Insert">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="doc:name"
+                        whereValue="#['Insert Inventory Reservation']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[1]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when
+                processor="db:update"
+                doc:name="Mock Stock Deduct">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="doc:name"
+                        whereValue="#['Deduct Stock']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[1]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Inventory Request">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-001",
+                        product_id: "P001",
+                        quantity: 2,
+                        db_name: "inventory_db"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="post:\system\inventory:application\json:order-system-api-config"
+                doc:name="Call Inventory Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[payload.status]"
+                is="#[MunitTools::equalTo('SUCCESS')]"
+                doc:name="Assert Status SUCCESS"/>
+            <munit-tools:assert-that
+                expression="#[payload.step]"
+                is="#[MunitTools::equalTo('INVENTORY')]"
+                doc:name="Assert Step INVENTORY"/>
+            <munit-tools:assert-that
+                expression="#[payload.order_id]"
+                is="#[MunitTools::equalTo('ORD-TEST-001')]"
+                doc:name="Assert Order ID"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ================================================ -->
+    <!-- TEST 2: Payment Insert Flow                      -->
+    <!-- ================================================ -->
+    <munit:test name="test-payment-insert-success"
+        description="Test payment insert returns SUCCESS">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="db:insert"
+                doc:name="Mock Payment Insert">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="doc:name"
+                        whereValue="#['Insert Payment']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[1]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Payment Request">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-002",
+                        amount: 1500.00,
+                        db_name: "payment_db"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="post:\system\payment:application\json:order-system-api-config"
+                doc:name="Call Payment Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[payload.status]"
+                is="#[MunitTools::equalTo('SUCCESS')]"
+                doc:name="Assert Status SUCCESS"/>
+            <munit-tools:assert-that
+                expression="#[payload.step]"
+                is="#[MunitTools::equalTo('PAYMENT')]"
+                doc:name="Assert Step PAYMENT"/>
+        </munit:validation>
+ 
+    </munit:test>
+    <!-- ================================================ -->
+<!-- TEST 3: Shipping Insert Flow                     -->
+<!-- ================================================ -->
+<munit:test name="test-shipping-insert-success"
+    description="Test shipping insert returns SUCCESS"
+    ignore="false">
+ 
+    <munit:behavior>
+        <munit-tools:mock-when
+            processor="db:insert"
+            doc:name="Mock Shipping Insert">
+            <munit-tools:with-attributes>
+                <munit-tools:with-attribute
+                    attributeName="doc:name"
+                    whereValue="#['Insert Shipment']"/>
+            </munit-tools:with-attributes>
+            <munit-tools:then-return>
+                <munit-tools:payload value="#[1]"/>
+            </munit-tools:then-return>
+        </munit-tools:mock-when>
+    </munit:behavior>
+ 
+    <munit:execution>
+        <munit:set-event doc:name="Set Shipping Request">
+            <munit:payload
+                value='#[{
+                    order_id: "ORD-TEST-003",
+                    customer_name: "Test User",
+                    address: "Test Address, Chennai",
+                    otp: "123456",
+                    db_name: "shipping_db"
+                }]'
+                mediaType="application/java"/>
+        </munit:set-event>
+        <flow-ref
+            name="post:\system\shipping:application\json:order-system-api-config"
+            doc:name="Call Shipping Flow"/>
+    </munit:execution>
+ 
+    <munit:validation>
+        <munit-tools:assert-that
+            expression="#[payload.status]"
+            is="#[MunitTools::equalTo('SUCCESS')]"
+            doc:name="Assert Status SUCCESS"/>
+        <munit-tools:assert-that
+            expression="#[payload.step]"
+            is="#[MunitTools::equalTo('SHIPPING')]"
+            doc:name="Assert Step SHIPPING"/>
+    </munit:validation>
+ 
+</munit:test>
+ 
+</mule>
+ 

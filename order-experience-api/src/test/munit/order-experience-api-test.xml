@@ -1,0 +1,515 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:jms="http://www.mulesoft.org/schema/mule/jms"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit
+        http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools
+        http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/jms
+        http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd">
+ 
+    <munit:config name="order-experience-api-test"/>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 1: Valid Order Request           -->
+    <!-- ===================================== -->
+    <munit:test name="test-post-orders-success"
+        description="Test POST /orders returns 201 with correlation_id">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="jms:publish"
+                doc:name="Mock JMS Publish">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="destination"
+                        whereValue="#['order.inventory.queue']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[null]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Input Payload">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-001",
+                        customer_name: "Test User",
+                        customer_email: "test@example.com",
+                        product_id: "P001",
+                        quantity: 1,
+                        amount: 500.00,
+                        address: "Test Address, Chennai"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="post:\orders:application\json:order-experience-api-config"
+                doc:name="Call Orders Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[payload.status]"
+                is="#[MunitTools::equalTo('SUCCESS')]"
+                doc:name="Assert Status is SUCCESS"/>
+            <munit-tools:assert-that
+                expression="#[payload.message]"
+                is="#[MunitTools::equalTo('Request received for processing')]"
+                doc:name="Assert Message"/>
+            <munit-tools:assert-that
+                expression="#[payload.order_id]"
+                is="#[MunitTools::equalTo('ORD-TEST-001')]"
+                doc:name="Assert Order ID"/>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('201')]"
+                doc:name="Assert HTTP Status 201"/>
+            <munit-tools:assert-that
+                expression="#[payload.correlation_id != null]"
+                is="#[MunitTools::equalTo(true)]"
+                doc:name="Assert Correlation ID not null"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 2: Verify Correlation ID         -->
+    <!-- ===================================== -->
+    <munit:test name="test-correlation-id-generated"
+        description="Test that correlation ID is generated">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="jms:publish"
+                doc:name="Mock JMS Publish">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="destination"
+                        whereValue="#['order.inventory.queue']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[null]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Input">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-002",
+                        customer_name: "Test User",
+                        customer_email: "test@example.com",
+                        product_id: "P002",
+                        quantity: 3,
+                        amount: 750.00,
+                        address: "Test Street, Chennai"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="post:\orders:application\json:order-experience-api-config"
+                doc:name="Call Orders Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.correlationId != null]"
+                is="#[MunitTools::equalTo(true)]"
+                doc:name="Assert Correlation ID Exists"/>
+            <munit-tools:assert-that
+                expression="#[sizeOf(vars.correlationId) > 10]"
+                is="#[MunitTools::equalTo(true)]"
+                doc:name="Assert Correlation ID Length"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 3: Test BAD REQUEST Error        -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-bad-request"
+        description="Test main flow BAD REQUEST error handler">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Router Bad Request">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="APIKIT:BAD_REQUEST"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try Main Flow">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue
+                        type="ANY"
+                        doc:name="Catch Error">
+                        <set-variable
+                            variableName="errorCaught"
+                            value="#[true]"
+                            doc:name="Mark Error Caught"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('400')]"
+                doc:name="Assert 400 Status"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 4: Test NOT FOUND Error          -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-not-found"
+        description="Test main flow NOT FOUND error handler">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Router Not Found">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="APIKIT:NOT_FOUND"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try Main Flow">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue
+                        type="ANY"
+                        doc:name="Catch Error">
+                        <set-variable
+                            variableName="errorCaught"
+                            value="#[true]"
+                            doc:name="Mark Error"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('404')]"
+                doc:name="Assert 404 Status"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 5: Test METHOD NOT ALLOWED       -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-method-not-allowed"
+        description="Test main flow METHOD NOT ALLOWED error handler">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Router Method Not Allowed">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="APIKIT:METHOD_NOT_ALLOWED"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try Main Flow">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue
+                        type="ANY"
+                        doc:name="Catch Error">
+                        <set-variable
+                            variableName="errorCaught"
+                            value="#[true]"
+                            doc:name="Mark Error"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('405')]"
+                doc:name="Assert 405 Status"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 6: Test UNSUPPORTED MEDIA TYPE   -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-unsupported-media"
+        description="Test main flow UNSUPPORTED MEDIA TYPE error handler">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Router Unsupported Media">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="APIKIT:UNSUPPORTED_MEDIA_TYPE"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try Main Flow">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue
+                        type="ANY"
+                        doc:name="Catch Error">
+                        <set-variable
+                            variableName="errorCaught"
+                            value="#[true]"
+                            doc:name="Mark Error"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('415')]"
+                doc:name="Assert 415 Status"/>
+        </munit:validation>
+ 
+    </munit:test>
+    <!-- ===================================== -->
+    <!-- TEST 7: Test NOT ACCEPTABLE (406)     -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-not-acceptable"
+        description="Test main flow NOT ACCEPTABLE error handler">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Not Acceptable">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="APIKIT:NOT_ACCEPTABLE"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue type="ANY" doc:name="Catch">
+                        <set-variable
+                            variableName="caught"
+                            value="#[true]"
+                            doc:name="Caught"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('406')]"
+                doc:name="Assert 406"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ===================================== -->
+    <!-- TEST 8: Test NOT IMPLEMENTED (501)    -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-not-implemented"
+        description="Test main flow NOT IMPLEMENTED error handler">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Not Implemented">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="APIKIT:NOT_IMPLEMENTED"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue type="ANY" doc:name="Catch">
+                        <set-variable
+                            variableName="caught"
+                            value="#[true]"
+                            doc:name="Caught"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('501')]"
+                doc:name="Assert 501"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+ 
+ 
+    <!-- ===================================== -->
+    <!-- TEST 9: Test ANY Error (500)          -->
+    <!-- ===================================== -->
+    <munit:test name="test-main-flow-internal-error"
+        description="Test main flow ANY error handler returns 500">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="apikit:router"
+                doc:name="Mock APIKit Any Error">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="config-ref"
+                        whereValue="#['order-experience-api-config']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:error
+                        typeId="MULE:UNKNOWN"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Request">
+                <munit:payload
+                    value="#[{}]"
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <try doc:name="Try">
+                <flow-ref
+                    name="order-experience-api-main"
+                    doc:name="Call Main Flow"/>
+                <error-handler>
+                    <on-error-continue type="ANY" doc:name="Catch">
+                        <set-variable
+                            variableName="caught"
+                            value="#[true]"
+                            doc:name="Caught"/>
+                    </on-error-continue>
+                </error-handler>
+            </try>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.httpStatus as String]"
+                is="#[MunitTools::equalTo('500')]"
+                doc:name="Assert 500"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+</mule>
+ 

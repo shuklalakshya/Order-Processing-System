@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:jms="http://www.mulesoft.org/schema/mule/jms"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core
+        http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit
+        http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools
+        http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/ee/core
+        http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+        http://www.mulesoft.org/schema/mule/http
+        http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/jms
+        http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd">
+ 
+    <munit:config name="order-process-api-test"/>
+ 
+    <!-- ================================================ -->
+    <!-- TEST 1: Inventory Flow — Success Path            -->
+    <!-- ================================================ -->
+    <munit:test name="test-inventory-flow-success"
+        description="Test inventory queue listener calls System API successfully">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="http:request"
+                doc:name="Mock System API Inventory Call">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="doc:name"
+                        whereValue="#['Call System API Inventory']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload
+                        value='#[{
+                            status: "SUCCESS",
+                            step: "INVENTORY",
+                            order_id: "ORD-TEST-001",
+                            message: "Inventory reserved successfully"
+                        }]'
+                        mediaType="application/java"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+ 
+            <munit-tools:mock-when
+                processor="jms:publish"
+                doc:name="Mock Payment Queue Publish">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="destination"
+                        whereValue="#['order.payment.queue']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[null]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Inventory Queue Message">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-001",
+                        customer_name: "Test User",
+                        customer_email: "test@example.com",
+                        product_id: "P001",
+                        quantity: 2,
+                        amount: 1500.00,
+                        address: "Test Address, Chennai",
+                        correlation_id: "test-correlation-123"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="inventory-queue-listener-flow"
+                doc:name="Call Inventory Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.orderPayload.order_id]"
+                is="#[MunitTools::equalTo('ORD-TEST-001')]"
+                doc:name="Assert Order ID saved correctly"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+    <!-- ================================================ -->
+    <!-- TEST 2: Payment Flow — Success Path              -->
+    <!-- ================================================ -->
+    <munit:test name="test-payment-flow-success"
+        description="Test payment queue listener calls System API successfully">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="http:request"
+                doc:name="Mock System API Payment Call">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="doc:name"
+                        whereValue="#['Call System API Payment']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload
+                        value='#[{
+                            status: "SUCCESS",
+                            step: "PAYMENT",
+                            order_id: "ORD-TEST-002",
+                            message: "Payment charged successfully"
+                        }]'
+                        mediaType="application/java"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+ 
+            <munit-tools:mock-when
+                processor="jms:publish"
+                doc:name="Mock Shipping Queue Publish">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="destination"
+                        whereValue="#['order.shipping.queue']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload value="#[null]"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Payment Queue Message">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-002",
+                        customer_name: "Test User",
+                        customer_email: "test@example.com",
+                        amount: 1500.00,
+                        address: "Test Address",
+                        correlation_id: "test-correlation-456"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="payment-queue-listener-flow"
+                doc:name="Call Payment Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.orderPayload.order_id]"
+                is="#[MunitTools::equalTo('ORD-TEST-002')]"
+                doc:name="Assert Order ID"/>
+        </munit:validation>
+        
+ 
+    </munit:test>
+    <!-- ================================================ -->
+    <!-- TEST 3: Shipping Flow — Success Path             -->
+    <!-- ================================================ -->
+    <munit:test name="test-shipping-flow-success"
+        description="Test shipping queue listener calls System API">
+ 
+        <munit:behavior>
+            <munit-tools:mock-when
+                processor="http:request"
+                doc:name="Mock System API Shipping Call">
+                <munit-tools:with-attributes>
+                    <munit-tools:with-attribute
+                        attributeName="doc:name"
+                        whereValue="#['Call System API Shipping']"/>
+                </munit-tools:with-attributes>
+                <munit-tools:then-return>
+                    <munit-tools:payload
+                        value='#[{
+                            status: "SUCCESS",
+                            step: "SHIPPING",
+                            order_id: "ORD-TEST-003",
+                            message: "Shipment dispatched successfully"
+                        }]'
+                        mediaType="application/java"/>
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+ 
+        <munit:execution>
+            <munit:set-event doc:name="Set Shipping Queue Message">
+                <munit:payload
+                    value='#[{
+                        order_id: "ORD-TEST-003",
+                        customer_name: "Test User",
+                        customer_email: "test@example.com",
+                        address: "Test Address, Chennai",
+                        correlation_id: "test-correlation-789"
+                    }]'
+                    mediaType="application/java"/>
+            </munit:set-event>
+            <flow-ref
+                name="shipping-queue-listener-flow"
+                doc:name="Call Shipping Flow"/>
+        </munit:execution>
+ 
+        <munit:validation>
+            <munit-tools:assert-that
+                expression="#[vars.orderPayload.order_id]"
+                is="#[MunitTools::equalTo('ORD-TEST-003')]"
+                doc:name="Assert Order ID"/>
+        </munit:validation>
+ 
+    </munit:test>
+ 
+</mule>
+ 

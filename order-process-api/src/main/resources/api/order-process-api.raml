@@ -1,0 +1,99 @@
+#%RAML 1.0
+title: Order Process API
+version: v1
+baseUri: http://localhost:8082/api/v1
+ 
+types:
+  SagaPayload:
+    type: object
+    properties:
+      order_id:
+        type: string
+      customer_name:
+        type: string
+      customer_email:
+        type: string
+      product_id:
+        type: string
+      quantity:
+        type: integer
+      amount:
+        type: number
+      address:
+        type: string
+      correlation_id:
+        type: string
+ 
+  StepResponse:
+    type: object
+    properties:
+      status:
+        type: string
+        example: "SUCCESS"
+      step:
+        type: string
+        example: "INVENTORY"
+      order_id:
+        type: string
+ 
+/process:
+  /inventory:
+    post:
+      description: Trigger inventory reservation step
+      body:
+        application/json:
+          type: SagaPayload
+      responses:
+        200:
+          body:
+            application/json:
+              type: StepResponse
+        500:
+          body:
+            application/json:
+              example: |
+                {
+                  "status": "ERROR",
+                  "message": "Inventory step failed"
+                }
+ 
+  /payment:
+    post:
+      description: Trigger payment charge step
+      body:
+        application/json:
+          type: SagaPayload
+      responses:
+        200:
+          body:
+            application/json:
+              type: StepResponse
+        500:
+          body:
+            application/json:
+              example: |
+                {
+                  "status": "ERROR",
+                  "message": "Payment step failed"
+                }
+ 
+  /shipping:
+    post:
+      description: Trigger shipping dispatch step
+      body:
+        application/json:
+          type: SagaPayload
+      responses:
+        200:
+          body:
+            application/json:
+              type: StepResponse
+        500:
+          body:
+            application/json:
+              example: |
+                {
+                  "status": "ERROR",
+                  "message": "Shipping step failed"
+                }
+ 

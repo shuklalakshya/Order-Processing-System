@@ -1,0 +1,151 @@
+#%RAML 1.0
+title: Order System API
+version: v1
+baseUri: http://localhost:8083/api/v1
+ 
+types:
+  InventoryRequest:
+    type: object
+    properties:
+      order_id: string
+      product_id: string
+      quantity: integer
+      db_name:
+        type: string
+        example: "inventory_db"
+ 
+  PaymentRequest:
+    type: object
+    properties:
+      order_id: string
+      amount: number
+      db_name:
+        type: string
+        example: "payment_db"
+ 
+  ShippingRequest:
+    type: object
+    properties:
+      order_id: string
+      customer_name: string
+      address: string
+      otp: string
+      db_name:
+        type: string
+        example: "shipping_db"
+ 
+  SystemResponse:
+    type: object
+    properties:
+      status: string
+      message: string
+      order_id: string
+ 
+/system:
+  /inventory:
+    post:
+      description: Insert inventory reservation into DB
+      body:
+        application/json:
+          type: InventoryRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: SystemResponse
+        500:
+          body:
+            application/json:
+              example: |
+                {"status": "ERROR", "message": "DB insert failed"}
+ 
+  /payment:
+    post:
+      description: Insert payment record into DB
+      body:
+        application/json:
+          type: PaymentRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: SystemResponse
+        500:
+          body:
+            application/json:
+              example: |
+                {"status": "ERROR", "message": "Payment DB insert failed"}
+ 
+  /shipping:
+    post:
+      description: Insert shipment record into DB
+      body:
+        application/json:
+          type: ShippingRequest
+      responses:
+        200:
+          body:
+            application/json:
+              type: SystemResponse
+        500:
+          body:
+            application/json:
+              example: |
+                {"status": "ERROR", "message": "Shipping DB insert failed"}
+ 
+  /rollback:
+    /inventory:
+      post:
+        description: Rollback - restock inventory
+        body:
+          application/json:
+            example: |
+              {"order_id": "ORD-001", "db_name": "inventory_db"}
+        responses:
+          200:
+            body:
+              application/json:
+                example: |
+                  {"status": "ROLLED_BACK", "step": "INVENTORY"}
+ 
+    /payment:
+      post:
+        description: Rollback - refund payment
+        body:
+          application/json:
+            example: |
+              {"order_id": "ORD-001", "db_name": "payment_db"}
+        responses:
+          200:
+            body:
+              application/json:
+                example: |
+                  {"status": "ROLLED_BACK", "step": "PAYMENT"}
+    /rollback:
+      /inventory:
+        post:
+          description: Rollback - restock inventory
+          body:
+            application/json:
+              example: |
+                {"order_id": "ORD-001", "db_name": "inventory_db"}
+          responses:
+            200:
+              body:
+                application/json:
+                  example: |
+                    {"status": "ROLLED_BACK", "step": "INVENTORY"}
+      /payment:
+        post:
+          description: Rollback - refund payment
+          body:
+            application/json:
+              example: |
+                {"order_id": "ORD-001", "db_name": "payment_db"}
+          responses:
+            200:
+              body:
+                application/json:
+                  example: |
+                    {"status": "ROLLED_BACK", "step": "PAYMENT"}
+ 
